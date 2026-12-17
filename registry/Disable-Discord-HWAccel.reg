@@ -1,0 +1,12 @@
+Windows Registry Editor Version 5.00
+
+; Disable Discord Hardware Acceleration (reduces RAM by ~300-500 MB)
+[HKEY_CURRENT_USER\Software\Discord]
+"HardwareAcceleration"="false"
+"IS_MINIMIZED"="true"
+"SKIP_HOST_UPDATE"="true"
+
+; Disable Discord auto-start
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run]
+"Discord"=-
+"DiscordAutoStart"=-

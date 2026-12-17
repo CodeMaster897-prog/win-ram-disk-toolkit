@@ -1,0 +1,9 @@
+# Local measurement output
+*.log
+*.output
+baseline-*.json
+*.csv
+
+# Windows
+Thumbs.db
+desktop.ini
