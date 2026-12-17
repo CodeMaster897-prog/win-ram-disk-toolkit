@@ -1,78 +1,112 @@
 @echo off
+setlocal
 title RAM Optimization Toolkit
-color 0A
 
+set "PS=powershell -NoProfile -ExecutionPolicy Bypass -File"
+set "DIR=%~dp0"
+
+:menu
+cls
 echo ============================================
 echo  RAM OPTIMIZATION TOOLKIT
 echo ============================================
 echo.
-echo [1] Set pagefile to 4-8 GB (REQUIRES ADMIN + REBOOT)
-echo [2] Kill non-system apps NOW (free RAM immediately)
-echo [3] Disable Discord hardware acceleration
-echo [4] Create Chrome "Memory Limited" shortcut
-echo [5] Run ALL optimizations
-echo [0] Exit
+echo  [1] Choose apps to close (opens picker UI)
+echo  [2] Close apps using the saved selection
+echo  [3] List all startup apps
+echo  [4] Create Chrome "Memory Limited" shortcut (2 GB)
+echo  [5] Disable Discord hardware acceleration
 echo.
-set /p choice="Select option: "
+echo  --- needs an elevated prompt ---
+echo  [6] Pin pagefile to 4-8 GB (reboot required)
+echo  [7] Cap Steam / Epic launchers at 1 GB
+echo  [8] Remove the Steam / Epic caps
+echo.
+echo  [0] Exit
+echo.
+set "choice="
+set /p "choice=Select option: "
 
-if "%choice%"=="1" goto pagefile
+if "%choice%"=="1" goto picker
 if "%choice%"=="2" goto killapps
-if "%choice%"=="3" goto discord
+if "%choice%"=="3" goto startup
 if "%choice%"=="4" goto chromeshortcut
-if "%choice%"=="5" goto all
+if "%choice%"=="5" goto discord
+if "%choice%"=="6" goto pagefile
+if "%choice%"=="7" goto limitlaunchers
+if "%choice%"=="8" goto unlimitlaunchers
 if "%choice%"=="0" goto end
-
-:pagefile
 echo.
-echo Running pagefile configuration (needs Admin)...
-echo Right-click this window title bar -> "Run as Administrator" if not already elevated.
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Set-Pagefile.ps1"
+echo Not a valid option.
 pause
+goto menu
+
+:picker
+start "" powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%DIR%scripts\Optimize-RAM-GUI.ps1"
 goto end
 
 :killapps
 echo.
-echo Killing non-system apps...
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Kill-NonSystemApps.ps1"
+%PS% "%DIR%scripts\Kill-NonSystemApps.ps1"
 pause
-goto end
+goto menu
+
+:startup
+echo.
+%PS% "%DIR%scripts\List-StartupApps.ps1"
+pause
+goto menu
+
+:chromeshortcut
+echo.
+%PS% "%DIR%scripts\Create-Chrome-Shortcut.ps1"
+pause
+goto menu
 
 :discord
 echo.
 echo Applying Discord registry tweaks...
-reg import "%USERPROFILE%\Disable-Discord-HWAccel.reg"
-echo Done. Restart Discord.
+reg import "%DIR%registry\Disable-Discord-HWAccel.reg"
+if errorlevel 1 (echo Import failed.) else (echo Done. Restart Discord.)
 pause
-goto end
+goto menu
 
-:chromeshortcut
+:pagefile
 echo.
-echo Creating Chrome Memory Limited shortcut...
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Create-Chrome-Shortcut.ps1"
+net session >nul 2>&1
+if errorlevel 1 (
+    echo This option needs an elevated prompt.
+    echo Close this window, right-click Optimize-RAM.bat, and pick "Run as administrator".
+    pause
+    goto menu
+)
+%PS% "%DIR%scripts\Set-Pagefile.ps1"
 pause
-goto end
+goto menu
 
-:all
+:limitlaunchers
 echo.
-echo Running ALL optimizations...
-echo.
-echo [1/4] Pagefile (needs Admin + Reboot)...
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Set-Pagefile.ps1"
-echo.
-echo [2/4] Killing apps...
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Kill-NonSystemApps.ps1"
-echo.
-echo [3/4] Discord tweaks...
-reg import "%USERPROFILE%\Disable-Discord-HWAccel.reg"
-echo.
-echo [4/4] Chrome shortcut...
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\Create-Chrome-Shortcut.ps1"
-echo.
-echo ============================================
-echo ALL DONE! Reboot for pagefile changes.
-echo ============================================
+net session >nul 2>&1
+if errorlevel 1 (
+    echo This option needs an elevated prompt.
+    pause
+    goto menu
+)
+%PS% "%DIR%scripts\Limit-SteamEpic.ps1"
 pause
-goto end
+goto menu
+
+:unlimitlaunchers
+echo.
+net session >nul 2>&1
+if errorlevel 1 (
+    echo This option needs an elevated prompt.
+    pause
+    goto menu
+)
+%PS% "%DIR%scripts\Remove-SteamEpicLimits.ps1"
+pause
+goto menu
 
 :end
-echo Goodbye!
+endlocal

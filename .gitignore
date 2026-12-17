@@ -7,3 +7,6 @@ baseline-*.json
 # Windows
 Thumbs.db
 desktop.ini
+
+# Build output
+RAM-Optimizer.exe

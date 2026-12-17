@@ -1,24 +1,69 @@
-# Creates a shortcut on Desktop with Shift+L hotkey to kill non-system apps
-# Note: Windows only supports Ctrl+Alt+<key> for shortcut hotkeys, not Shift+<key>
-# Workaround: Use Ctrl+Alt+L or compile the .ahk file
+<#
+.SYNOPSIS
+    Creates Desktop shortcuts for the picker UI and the one-shot kill script.
 
-$ErrorActionPreference = "Stop"
+.DESCRIPTION
+    Makes two shortcuts:
+      "RAM Optimizer.lnk"          -> the picker UI       (Ctrl+Alt+R)
+      "Kill Non-System Apps.lnk"   -> the kill script      (Ctrl+Alt+L)
+
+    Windows .lnk hotkeys only support Ctrl+Alt+<key>. A bare Shift+L needs
+    AutoHotkey - see hotkeys\Kill-NonSystemApps-Hotkey.ahk.
+
+.PARAMETER Destination
+    Where to put the shortcuts. Defaults to the Desktop.
+#>
+
+[CmdletBinding()]
+param(
+    [string] $Destination = [Environment]::GetFolderPath('Desktop')
+)
+
+$ErrorActionPreference = 'Stop'
+
+$guiScript  = Join-Path $PSScriptRoot 'Optimize-RAM-GUI.ps1'
+$killScript = Join-Path $PSScriptRoot 'Kill-NonSystemApps.ps1'
+
+foreach ($s in @($guiScript, $killScript)) {
+    if (-not (Test-Path $s)) { throw "Cannot find $s" }
+}
 
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut("$env:USERPROFILE\Desktop\Kill Non-System Apps.lnk")
 
-$shortcut.TargetPath = "powershell.exe"
-$shortcut.Arguments = "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$env:USERPROFILE\Kill-NonSystemApps.ps1`""
-$shortcut.WorkingDirectory = "$env:USERPROFILE"
-$shortcut.Description = "Kill non-system apps (Ctrl+Alt+L)"
-$shortcut.Hotkey = "Ctrl+Alt+L"  # Windows only supports Ctrl+Alt+<key>
-$shortcut.IconLocation = "C:\Windows\System32\imageres.dll,78"
+function New-ToolkitShortcut {
+    param(
+        [string] $Name,
+        [string] $ScriptPath,
+        [string] $Hotkey,
+        [string] $Description,
+        [string] $IconLocation,
+        [switch] $Sta
+    )
 
-$shortcut.Save()
-Write-Host "Shortcut created: $env:USERPROFILE\Desktop\Kill Non-System Apps.lnk"
-Write-Host "Hotkey: Ctrl+Alt+L (Windows limitation: only Ctrl+Alt+<key> works)"
-Write-Host ""
-Write-Host "For Shift+L specifically, use the AutoHotkey script:"
-Write-Host "  1. Install AutoHotkey: https://autohotkey.com"
-Write-Host "  2. Double-click: $env:USERPROFILE\Kill-NonSystemApps-Hotkey.ahk"
-Write-Host "  3. Press Shift+L to trigger"
+    $linkPath = Join-Path $Destination "$Name.lnk"
+    $sc = $shell.CreateShortcut($linkPath)
+
+    $staFlag = if ($Sta) { '-STA ' } else { '' }
+    $sc.TargetPath       = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $sc.Arguments        = '{0}-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{1}"' -f $staFlag, $ScriptPath
+    $sc.WorkingDirectory = $PSScriptRoot
+    $sc.Description      = $Description
+    $sc.Hotkey           = $Hotkey
+    $sc.IconLocation     = $IconLocation
+    $sc.Save()
+
+    Write-Host ("Created: {0}   [{1}]" -f $linkPath, $Hotkey) -ForegroundColor Green
+}
+
+New-ToolkitShortcut -Name 'RAM Optimizer' -ScriptPath $guiScript -Hotkey 'Ctrl+Alt+R' `
+    -Description 'Pick which apps to close to free RAM' `
+    -IconLocation 'C:\Windows\System32\imageres.dll,109' -Sta
+
+New-ToolkitShortcut -Name 'Kill Non-System Apps' -ScriptPath $killScript -Hotkey 'Ctrl+Alt+L' `
+    -Description 'Force-close memory-hungry apps (no prompt)' `
+    -IconLocation 'C:\Windows\System32\imageres.dll,78'
+
+Write-Host ''
+Write-Host 'For a bare Shift+L instead of Ctrl+Alt+L:' -ForegroundColor Gray
+Write-Host '  1. Install AutoHotkey v1  (https://autohotkey.com)' -ForegroundColor Gray
+Write-Host ('  2. Run {0}' -f (Join-Path (Split-Path -Parent $PSScriptRoot) 'hotkeys\Kill-NonSystemApps-Hotkey.ahk')) -ForegroundColor Gray
