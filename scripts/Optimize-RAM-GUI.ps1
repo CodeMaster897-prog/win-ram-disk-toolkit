@@ -54,21 +54,16 @@ $ConfigFile = Join-Path $ConfigDir 'selection.json'
 
 # ---------------------------------------------------------------- helpers ----
 
-function Get-ProcessSnapshot {
-    <# Returns a hashtable: process name (lower) -> @{ Count; TotalMB } #>
-    $snap = @{}
-    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
-        $key = $p.ProcessName.ToLowerInvariant()
-        if (-not $snap.ContainsKey($key)) {
-            $snap[$key] = @{ Count = 0; TotalMB = 0.0 }
-        }
-        $snap[$key].Count++
-        $snap[$key].TotalMB += $p.WorkingSet64 / 1MB
-    }
-    return $snap
-}
+# Get-ProcessSnapshot and Get-PrivateWorkingSetByPid live in MemoryMetrics.ps1.
+# They report PRIVATE working set: summing Get-Process's WorkingSet64 across a
+# process group double-counts every shared DLL once per process and overstates
+# usage by 2-5x. See MemoryMetrics.ps1 for the measurements.
+. (Join-Path $PSScriptRoot 'MemoryMetrics.ps1')
 
 function Import-Selection {
+    # In capture mode, ignore saved state: a documentation screenshot must show
+    # first-run behaviour, not whatever the last person running this had ticked.
+    if ($CaptureTo) { return @() }
     if (Test-Path $ConfigFile) {
         try {
             $raw = Get-Content $ConfigFile -Raw -ErrorAction Stop | ConvertFrom-Json
@@ -101,6 +96,7 @@ function Stop-Selected {
     $skipped = [System.Collections.Generic.List[string]]::new()
     $failed  = [System.Collections.Generic.List[string]]::new()
     $freedMB = 0.0
+    $byPid   = Get-PrivateWorkingSetByPid -Quiet
 
     foreach ($name in $Names) {
         if ($Protected -contains $name) {
@@ -108,7 +104,9 @@ function Stop-Selected {
             continue
         }
         foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
-            $mb = [math]::Round($p.WorkingSet64 / 1MB, 1)
+            # Private working set: the RAM that actually comes back when this
+            # process exits. Shared pages stay resident for whoever else maps them.
+            $mb = [math]::Round($(if ($byPid.ContainsKey($p.Id)) { $byPid[$p.Id] } else { 0 }), 1)
             try {
                 Stop-Process -Id $p.Id -Force -ErrorAction Stop
                 $freedMB += $mb
@@ -168,7 +166,7 @@ foreach ($spec in @(
         @{ Name = 'App';      Header = 'App';      Weight = 34 },
         @{ Name = 'Category'; Header = 'Category'; Weight = 26 },
         @{ Name = 'Status';   Header = 'Status';   Weight = 16 },
-        @{ Name = 'Ram';      Header = 'RAM';      Weight = 16 })) {
+        @{ Name = 'Ram';      Header = 'Private RAM'; Weight = 16 })) {
     $c = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
     $c.Name       = $spec.Name
     $c.HeaderText = $spec.Header
@@ -254,7 +252,7 @@ function Update-Summary {
     if ($n -eq 0) {
         $summary.Text = 'Nothing selected that is currently running.'
     } else {
-        $summary.Text = ('{0} running app(s) selected - about {1:N0} MB ({2:N2} GB) would be freed.' -f
+        $summary.Text = ('{0} running app(s) selected - about {1:N0} MB ({2:N2} GB) of private RAM would be freed.' -f
                          $n, $mb, ($mb / 1024))
     }
 }
@@ -328,7 +326,6 @@ $btnCancel.Add_Click({ $form.Close() })
 
 $btnClose.Add_Click({
     $selected = Get-Checked
-    Export-Selection $selected
 
     $live = @($selected | Where-Object {
         $n = $_; @(Get-Process -Name $n -ErrorAction SilentlyContinue).Count -gt 0
@@ -341,6 +338,10 @@ $btnClose.Add_Click({
         return
     }
 
+    # Only persist once there is something real to act on. Saving before this
+    # check meant a stray Enter keypress wrote a selection the user never made.
+    Export-Selection $selected
+
     $confirm = [System.Windows.Forms.MessageBox]::Show(
         ("Force-close these {0} app(s)?`r`n`r`n{1}`r`n`r`nUnsaved work in them will be lost." -f
             $live.Count, ($live -join ', ')),
@@ -351,7 +352,7 @@ $btnClose.Add_Click({
     $report = Stop-Selected $live
     $form.Cursor = 'Default'
 
-    $lines = @(('Closed {0} process(es), about {1:N0} MB freed.' -f $report.Killed.Count, $report.FreedMB))
+    $lines = @(('Closed {0} process(es), about {1:N0} MB of private RAM freed.' -f $report.Killed.Count, $report.FreedMB))
     if ($report.Failed.Count)  { $lines += ''; $lines += ('Could not close: ' + ($report.Failed -join ', ')) }
     if ($report.Skipped.Count) { $lines += ''; $lines += ('Protected, left running: ' + ($report.Skipped -join ', ')) }
 

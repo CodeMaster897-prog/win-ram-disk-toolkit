@@ -71,9 +71,14 @@ $Exceptions = @(
     "msbuild"         # MSBuild (VS build)
 )
 
+. (Join-Path $PSScriptRoot 'MemoryMetrics.ps1')
+
 Write-Host "=== Killing non-system apps to free RAM ===" -ForegroundColor Cyan
 Write-Host "Exceptions active: VS Code, PowerShell, Terminal, CMD, VS" -ForegroundColor Gray
 $TotalFreed = 0
+# Private working set, not WorkingSet64: summing total working set across a
+# process group counts every shared DLL once per process. See MemoryMetrics.ps1.
+$ByPid = Get-PrivateWorkingSetByPid
 
 function ShouldKill($procName) {
     $lower = $procName.ToLower()
@@ -92,7 +97,7 @@ foreach ($app in $TargetApps) {
                 continue
             }
             try {
-                $memMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+                $memMB = [math]::Round($(if ($ByPid.ContainsKey($proc.Id)) { $ByPid[$proc.Id] } else { 0 }), 1)
                 $TotalFreed += $memMB
                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
                 Write-Host "  Killed: $($proc.ProcessName) (PID $($proc.Id)) - ${memMB} MB" -ForegroundColor Yellow
@@ -109,7 +114,7 @@ if ($chromeProcs) {
     foreach ($proc in $chromeProcs) {
         if (-not (ShouldKill $proc.ProcessName)) { continue }
         try {
-            $memMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+            $memMB = [math]::Round($(if ($ByPid.ContainsKey($proc.Id)) { $ByPid[$proc.Id] } else { 0 }), 1)
             $TotalFreed += $memMB
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             Write-Host "  Killed Chrome child: PID $($proc.Id) - ${memMB} MB" -ForegroundColor Yellow
@@ -118,6 +123,6 @@ if ($chromeProcs) {
 }
 
 Write-Host "`n=== Done ===" -ForegroundColor Green
-Write-Host "Estimated RAM freed: $([math]::Round($TotalFreed, 1)) MB ($([math]::Round($TotalFreed/1024, 2)) GB)" -ForegroundColor Cyan
+Write-Host "Estimated private RAM freed: $([math]::Round($TotalFreed, 1)) MB ($([math]::Round($TotalFreed/1024, 2)) GB)" -ForegroundColor Cyan
 Write-Host "`nNote: Apps will restart if they have background services/startup entries." -ForegroundColor Gray
 Write-Host "Protected: VS Code, PowerShell, CMD, Windows Terminal, Visual Studio" -ForegroundColor Gray

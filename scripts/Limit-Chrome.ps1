@@ -8,15 +8,23 @@ $ErrorActionPreference = "Continue"
 Write-Host "=== Chrome Memory Analysis ===" -ForegroundColor Cyan
 
 # Current Chrome processes
+. (Join-Path $PSScriptRoot 'MemoryMetrics.ps1')
+$ByPid = Get-PrivateWorkingSetByPid
+
 $chromeProcs = Get-Process -Name "chrome" -ErrorAction SilentlyContinue
 if ($chromeProcs) {
-    $totalMB = ($chromeProcs | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+    # Private working set. Chrome shares a large DLL set across ~17 processes,
+    # so summing WorkingSet64 overstates its real cost by roughly 1.8x.
+    $totalMB = ($chromeProcs | ForEach-Object { if ($ByPid.ContainsKey($_.Id)) { $ByPid[$_.Id] } else { 0 } } |
+                Measure-Object -Sum).Sum
+    $commitMB = ($chromeProcs | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
     $totalGB = $totalMB / 1024
     Write-Host "Current Chrome processes: $($chromeProcs.Count)" -ForegroundColor Yellow
-    Write-Host "Total memory: $([math]::Round($totalMB,1)) MB ($([math]::Round($totalGB,2)) GB)"
+    Write-Host "Private RAM (resident): $([math]::Round($totalMB,1)) MB ($([math]::Round($totalGB,2)) GB)"
+    Write-Host "Commit charge          : $([math]::Round($commitMB,1)) MB   <- pagefile-backed, not RAM"
 
-    foreach ($proc in $chromeProcs | Sort-Object WorkingSet64 -Descending | Select-Object -First 10) {
-        $mb = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+    foreach ($proc in $chromeProcs | Sort-Object { if ($ByPid.ContainsKey($_.Id)) { $ByPid[$_.Id] } else { 0 } } -Descending | Select-Object -First 10) {
+        $mb = [math]::Round($(if ($ByPid.ContainsKey($proc.Id)) { $ByPid[$proc.Id] } else { 0 }), 1)
         Write-Host "  PID $($proc.Id): ${mb} MB"
     }
     if ($chromeProcs.Count -gt 10) {
